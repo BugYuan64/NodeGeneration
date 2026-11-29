@@ -1,0 +1,14 @@
+# 排除运行时私有数据、原始课件、调试产物与缓存，不打入镜像
+data/
+资料/
+docs/
+_build/
+.playwright-mcp/
+.git/
+__pycache__/
+**/__pycache__/
+**/*.pyc
+*.png
+课堂笔记电子版模板.pdf
+start.py
+README.md

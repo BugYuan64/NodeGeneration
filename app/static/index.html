@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f2e9">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23a8322c'/%3E%3Ctext x='32' y='44' text-anchor='middle' fill='%23ffffff' font-size='34' font-family='serif'%3E%E7%AC%94%3C/text%3E%3C/svg%3E">
+<title>课堂笔记 · 生成器</title>
+<link rel="stylesheet" href="/static/style.css?v=20261129m1">
+</head>
+<body>
+<div class="grain"></div>
+
+<!-- 登录 -->
+<section id="loginView" class="view">
+  <div class="login-card">
+    <div class="brand">
+      <div class="seal">笔</div>
+      <div>
+        <h1>课堂笔记生成器</h1>
+        <p class="sub">习近平新时代中国特色社会主义思想概论 · 十八讲</p>
+      </div>
+    </div>
+    <label class="field-label" for="codeInput">邀请码</label>
+    <input id="codeInput" class="code-input" inputmode="text" autocomplete="off"
+           autocapitalize="characters" autocorrect="off" enterkeyhint="go"
+           spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="40">
+    <p id="loginMsg" class="hint">请输入管理员发放的邀请码</p>
+    <button id="loginBtn" class="btn primary wide" type="button">进入</button>
+    <p class="footnote">仅限受邀用户使用 · 每次登录有效期 <span id="ttlHint">120</span> 分钟</p>
+  </div>
+</section>
+
+<!-- 主界面 -->
+<section id="appView" class="view hidden">
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="seal small">笔</div>
+      <div class="topbar-meta">
+        <h2>课堂笔记</h2>
+        <p class="sub" id="modeLine">正在连接…</p>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="session" title="登录剩余时间">
+        <span class="dot"></span><span id="clock">--:--</span>
+      </div>
+      <button id="logoutBtn" class="btn ghost" type="button">退出</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel">
+      <h3>生成设置</h3>
+
+      <div class="slider-block">
+        <div class="slider-head">
+          <span>重点内容字数</span>
+          <span class="num"><b id="mainVal">250</b> 字</span>
+        </div>
+        <input id="mainRange" type="range" min="150" max="450" step="10" value="250" aria-label="重点内容字数">
+        <div class="presets">
+          <button class="chip main-chip" type="button" data-v="150">精简 150</button>
+          <button class="chip main-chip" type="button" data-v="250">标准 250</button>
+          <button class="chip main-chip" type="button" data-v="450">详尽 450</button>
+        </div>
+      </div>
+
+      <div class="slider-block secondary">
+        <div class="slider-head">
+          <span>学习心得字数</span>
+          <span class="num"><b id="takeawayVal">100</b> 字</span>
+        </div>
+        <input id="takeawayRange" type="range" min="50" max="150" step="10" value="100" aria-label="学习心得字数">
+        <div class="presets">
+          <button class="chip takeaway-chip" type="button" data-v="50">精简 50</button>
+          <button class="chip takeaway-chip" type="button" data-v="100">标准 100</button>
+          <button class="chip takeaway-chip" type="button" data-v="150">详尽 150</button>
+        </div>
+        <p class="hint">两栏分开计字数：重点内容约 <b id="mainEcho">250</b> 字，学习心得单独约 <b id="takeawayEcho">100</b> 字。</p>
+      </div>
+
+      <div class="size-block">
+        <div class="slider-head">
+          <span>手写字号</span>
+          <span class="sub-tag" id="fontSizeLabel">适中</span>
+        </div>
+        <div class="presets">
+          <button class="chip font-chip" type="button" data-fs="small">偏小 · 秀气</button>
+          <button class="chip font-chip active" type="button" data-fs="medium">适中 · 自然</button>
+          <button class="chip font-chip" type="button" data-fs="large">偏大 · 舒展</button>
+        </div>
+      </div>
+
+      <div class="size-block">
+        <div class="slider-head">
+          <span>内容随机化系数</span>
+          <span class="sub-tag" id="diversityLabel">强差异 · 0.85</span>
+        </div>
+        <div class="presets">
+          <button class="chip div-chip" type="button" data-div="0.6">标准 · 0.60</button>
+          <button class="chip div-chip active" type="button" data-div="0.85">强差异 · 0.85</button>
+          <button class="chip div-chip" type="button" data-div="1">极高 · 1.00</button>
+        </div>
+        <p class="hint">逐页分配差异视角、结构与心得场景，并跨用户实时查重防雷同。</p>
+      </div>
+
+      <label class="switch">
+        <input id="teachingToggle" type="checkbox">
+        <span class="track"></span>
+        <span class="switch-text">填充「教学建议」栏<em>默认留白，便于课上手写</em></span>
+      </label>
+
+      <button id="genBtn" class="btn primary wide" type="button">生成 18 页笔记</button>
+      <p class="hint center">每次生成都会重新撰写，内容与上一次不同</p>
+
+      <div class="meta-list">
+        <div><span>页数</span><b>18 页</b></div>
+        <div><span>版式</span><b>原模板 · 手写风排版</b></div>
+        <div><span>内容来源</span><b id="srcLine">—</b></div>
+      </div>
+    </aside>
+
+    <section class="stage">
+      <div id="idleBox" class="stage-empty">
+        <div class="empty-mark">稿</div>
+        <p class="empty-title">尚未生成</p>
+        <p class="empty-desc">调整好重点内容（150–450 字）与学习心得（50–150 字）字数后，点击「生成 18 页笔记」。<br>导论 + 十七讲，共十八页，按手写笔迹与手绘标注填入学院模板。</p>
+      </div>
+
+      <div id="progressBox" class="progress hidden">
+        <div class="progress-head">
+          <span id="progressMsg">正在准备…</span>
+          <b id="progressPct">0%</b>
+        </div>
+        <div class="bar"><i id="barFill"></i></div>
+        <div id="skeleton" class="skeleton-grid"></div>
+      </div>
+
+      <div id="resultBox" class="result hidden">
+        <div class="result-head">
+          <div>
+            <h3>已生成 · 18 页</h3>
+            <p class="sub" id="resultSub">点击任意页可放大查看</p>
+          </div>
+          <div class="actions">
+            <button id="regenBtn" class="btn ghost" type="button">换一版重写</button>
+            <a id="downloadBtn" class="btn primary" download>下载 PDF</a>
+          </div>
+        </div>
+        <p id="inAppTip" class="inapp-tip hidden">当前在微信/QQ 内置浏览器中打开，如点击后无法直接保存 PDF，请点右上角菜单选择「在浏览器中打开」。</p>
+        <div id="pages" class="pages"></div>
+        <div id="notesBox" class="notes hidden"></div>
+      </div>
+    </section>
+  </main>
+</section>
+
+<div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="笔记页面预览">
+  <div class="lb-topbar">
+    <button id="lbZoomBtn" class="lb-tool" type="button" aria-label="放大或还原">放大</button>
+    <button class="lb-close" type="button" aria-label="关闭">×</button>
+  </div>
+  <div id="lbStage" class="lb-stage">
+    <img id="lbImg" alt="笔记预览">
+  </div>
+  <div class="lb-bar">
+    <button class="lb-nav prev" type="button" aria-label="上一页">‹</button>
+    <div id="lbCount" class="lb-count"></div>
+    <button class="lb-nav next" type="button" aria-label="下一页">›</button>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="/static/app.js?v=20261129m1"></script>
+</body>
+</html>

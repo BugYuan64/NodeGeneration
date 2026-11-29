@@ -1,0 +1,19 @@
+# 运行时私有数据（含密钥、邀请码、大模型配置、防重历史与生成结果）
+data/
+
+# 课程原始资料与提取后的章节内容（公开仓库仅托管项目代码，不上传课程资料）
+资料/
+课堂笔记电子版模板.pdf
+app/content/ppt/
+app/content/ch*.json
+
+# 构建、测试与调试产物
+_build/
+.playwright-mcp/
+*.png
+!docs/*.png
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env

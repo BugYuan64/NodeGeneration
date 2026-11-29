@@ -1,0 +1,40 @@
+# 课堂笔记生成器 Docker Compose 编排
+# 安全边界：仅绑定宿主机回环 127.0.0.1:8787，由共享反向代理（如 Caddy）提供公网 HTTPS。
+# 私有配置（secret.key / invite_codes.json / llm.json）通过 ./data 挂载，不写入镜像。
+
+name: course-notes
+
+services:
+  course-notes:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: course-notes:local
+    container_name: course-notes
+    user: "1000:1000"
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      PYTHONUNBUFFERED: "1"
+      NOTE_TOKEN_TTL_MIN: "${NOTE_TOKEN_TTL_MIN:-120}"
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - ./data:/app/data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
