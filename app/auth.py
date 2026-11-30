@@ -16,6 +16,18 @@ from .config import CODES_PATH, SECRET_PATH, TOKEN_TTL_MIN, read_json
 
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 _LOCK = threading.RLock()
+# 基于文件元数据 (inode, mtime_ns, size) 的轻量读缓存：
+# 既消除预览图并发请求时的重复读盘/JSON 解析，又能立刻感知 invite_cli 等外部进程更新或吊销。
+_SECRET_CACHE: tuple[tuple[int, int, int] | None, bytes] | None = None
+_CODES_CACHE: tuple[tuple[int, int, int] | None, dict] | None = None
+
+
+def _stat_key(path: Path) -> tuple[int, int, int] | None:
+    try:
+        st = path.stat()
+        return (st.st_ino, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
 
 
 class AuthError(Exception):
@@ -27,17 +39,29 @@ class AuthError(Exception):
 
 # ---------- 密钥 ----------
 def _secret() -> bytes:
-    if SECRET_PATH.exists():
-        raw = SECRET_PATH.read_text(encoding="ascii").strip()
-        if raw:
-            return base64.urlsafe_b64decode(raw)
-    key = secrets.token_bytes(32)
-    SECRET_PATH.write_text(base64.urlsafe_b64encode(key).decode("ascii"), encoding="ascii")
-    try:
-        os.chmod(SECRET_PATH, 0o600)
-    except OSError:
-        pass
-    return key
+    global _SECRET_CACHE
+    key_stat = _stat_key(SECRET_PATH)
+    cached = _SECRET_CACHE
+    if cached is not None and key_stat is not None and cached[0] == key_stat:
+        return cached[1]
+    with _LOCK:
+        key_stat = _stat_key(SECRET_PATH)
+        if _SECRET_CACHE is not None and key_stat is not None and _SECRET_CACHE[0] == key_stat:
+            return _SECRET_CACHE[1]
+        if SECRET_PATH.exists():
+            raw = SECRET_PATH.read_text(encoding="ascii").strip()
+            if raw:
+                secret_bytes = base64.urlsafe_b64decode(raw)
+                _SECRET_CACHE = (_stat_key(SECRET_PATH), secret_bytes)
+                return secret_bytes
+        key = secrets.token_bytes(32)
+        SECRET_PATH.write_text(base64.urlsafe_b64encode(key).decode("ascii"), encoding="ascii")
+        try:
+            os.chmod(SECRET_PATH, 0o600)
+        except OSError:
+            pass
+        _SECRET_CACHE = (_stat_key(SECRET_PATH), key)
+        return key
 
 
 # ---------- 邀请码 ----------
@@ -65,11 +89,29 @@ def _load_codes() -> dict:
     return data
 
 
+def _load_codes_cached() -> dict:
+    """读取邀请码列表并在文件元数据未变化时复用内存缓存，避免高频鉴权重复读盘。"""
+    global _CODES_CACHE
+    key_stat = _stat_key(CODES_PATH)
+    cached = _CODES_CACHE
+    if cached is not None and cached[0] == key_stat:
+        return cached[1]
+    with _LOCK:
+        key_stat = _stat_key(CODES_PATH)
+        if _CODES_CACHE is not None and _CODES_CACHE[0] == key_stat:
+            return _CODES_CACHE[1]
+        data = _load_codes()
+        _CODES_CACHE = (_stat_key(CODES_PATH), data)
+        return data
+
+
 def _save_codes(data: dict) -> None:
+    global _CODES_CACHE
     tmp = CODES_PATH.with_suffix(".tmp")
     with tmp.open("w", encoding="utf-8") as fh:
         json.dump(data, fh, ensure_ascii=False, indent=1)
     os.replace(tmp, CODES_PATH)
+    _CODES_CACHE = None
 
 
 def create_code(label: str = "", uses: int = 0, days: int | None = None) -> dict:
@@ -194,10 +236,10 @@ def verify_token(token: str) -> dict:
         raise AuthError("bad_token", "登录状态无效，请重新登录")
     if int(payload.get("exp", 0)) < int(time.time()):
         raise AuthError("token_expired", "登录已超时，请重新输入邀请码")
-    # 邀请码被停用后，其令牌立即失效
-    with _LOCK:
-        entry = next((c for c in _load_codes()["codes"] if c["id"] == payload.get("sub")), None)
+    # 邀请码被停用后，其令牌立即失效（按文件 stat 缓存读盘，外部 CLI 吊销后立刻失效）
+    codes = _load_codes_cached()["codes"]
+    entry = next((c for c in codes if c["id"] == payload.get("sub")), None)
     if not entry or entry.get("revoked"):
         raise AuthError("revoked", "邀请码已停用，请联系管理员")
-    payload["_code"] = entry
+    payload["_code"] = dict(entry)
     return payload

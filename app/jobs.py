@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pymupdf
+from PIL import Image
 
 from . import auth
 from .config import (
@@ -30,6 +31,12 @@ from .render.build import render
 
 _LOCK = threading.RLock()
 _JOBS: dict[str, "Job"] = {}
+
+# 预览图渲染参数：列表展示使用轻量缩略图，灯箱放大按需加载高清图，避免首屏并发抢占 PDF 下载带宽
+PREVIEW_FULL_DPI = 128
+PREVIEW_FULL_QUALITY = 80
+PREVIEW_THUMB_WIDTH = 320
+PREVIEW_THUMB_QUALITY = 68
 
 
 @dataclass
@@ -104,12 +111,42 @@ def get_job(job_id: str, owner: str) -> Job | None:
     return None
 
 
+def preview_file(job: Job, page_num: int, variant: str = "full") -> Path:
+    """解析单页预览图路径；请求缩略图时优先返回轻量图，旧任务缺失时回落原高清图。"""
+    if variant == "thumb":
+        thumb = job.previews / f"{page_num:02d}_thumb.jpg"
+        if thumb.exists():
+            return thumb
+    return job.previews / f"{page_num:02d}.jpg"
+
+
 def _preview_images(pdf: Path, out_dir: Path) -> None:
+    """将 PDF 逐页渲染为灯箱高清图与网格列表缩略图，减少单次栅格化开销。"""
     doc = pymupdf.open(pdf)
-    for i, page in enumerate(doc, 1):
-        pix = page.get_pixmap(dpi=128)
-        pix.pil_save(out_dir / f"{i:02d}.jpg", format="JPEG", quality=80, optimize=True)
-    doc.close()
+    try:
+        for i, page in enumerate(doc, 1):
+            pix = page.get_pixmap(dpi=PREVIEW_FULL_DPI)
+            img = pix.pil_image()
+            if img.mode != "RGB":
+                img = img.convert("RGB")
+            img.save(
+                out_dir / f"{i:02d}.jpg",
+                format="JPEG",
+                quality=PREVIEW_FULL_QUALITY,
+                optimize=True,
+                progressive=True,
+            )
+            thumb_h = max(1, round(img.height * PREVIEW_THUMB_WIDTH / max(1, img.width)))
+            thumb = img.resize((PREVIEW_THUMB_WIDTH, thumb_h), Image.Resampling.LANCZOS)
+            thumb.save(
+                out_dir / f"{i:02d}_thumb.jpg",
+                format="JPEG",
+                quality=PREVIEW_THUMB_QUALITY,
+                optimize=True,
+                progressive=True,
+            )
+    finally:
+        doc.close()
 
 
 def run_job(job: Job) -> None:
@@ -206,6 +243,7 @@ def job_dict(job: Job, token: str) -> dict:
         "error": job.error,
         "created": int(job.created),
         "page_url": f"/api/notes/jobs/{job.id}/page/{{n}}?t={token}",
+        "thumb_url": f"/api/notes/jobs/{job.id}/page/{{n}}?size=thumb&t={token}",
         "file_url": f"/api/notes/jobs/{job.id}/file?t={token}",
         "chars": [s["chars"] for s in job.stats],
         "main_chars": [s.get("main_chars", s["chars"]) for s in job.stats],

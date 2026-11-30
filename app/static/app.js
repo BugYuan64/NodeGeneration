@@ -21,7 +21,10 @@
     lbZoomed: false,
     composingCode: false,
     pageUrls: [],
+    thumbUrls: [],
     pageStats: [],
+    dlCooldownUntil: 0,
+    thumbResumeTimer: null,
     fontSize: "medium",
     diversity: 0.85,
     limits: {
@@ -135,6 +138,8 @@
     clearSession();
     clearInterval(state.timer);
     clearInterval(state.poll);
+    clearTimeout(state.thumbResumeTimer);
+    state.dlCooldownUntil = 0;
     stage("idle");
     showView("login");
     $("codeInput").value = "";
@@ -332,21 +337,52 @@
     }, 900);
   }
 
+  /**
+   * 下载 PDF 前暂时挂起尚未加载完的缩略图请求，避免与 PDF 争抢同一条 HTTP/2 连接带宽。
+   */
+  function deferPendingThumbnails(resumeMs = 3500) {
+    clearTimeout(state.thumbResumeTimer);
+    const deferred = [];
+    document.querySelectorAll("#pages img").forEach((img) => {
+      const src = img.getAttribute("src");
+      if (src && !img.complete) {
+        img.dataset.pendingSrc = src;
+        img.removeAttribute("src");
+        deferred.push(img);
+      }
+    });
+    if (!deferred.length) return;
+    state.thumbResumeTimer = setTimeout(() => {
+      deferred.forEach((img) => {
+        if (img.isConnected && img.dataset.pendingSrc && !img.getAttribute("src")) {
+          img.setAttribute("src", img.dataset.pendingSrc);
+          delete img.dataset.pendingSrc;
+        }
+      });
+    }, resumeMs);
+  }
+
   function renderResult(job) {
     $("genBtn").disabled = false;
     $("regenBtn").disabled = false;
+    clearTimeout(state.thumbResumeTimer);
+    state.dlCooldownUntil = 0;
     stage("result");
     const pages = $("pages");
     pages.innerHTML = "";
     state.pageUrls = [];
+    state.thumbUrls = [];
     state.pageStats = [];
 
     const mainArr = (job.main_chars && job.main_chars.length) ? job.main_chars : (job.chars || []);
     const twArr = job.takeaway_chars || [];
+    const thumbTpl = job.thumb_url || job.page_url;
 
     for (let i = 1; i <= job.pages; i++) {
-      const url = job.page_url.replace("{n}", i);
-      state.pageUrls.push(url);
+      const fullUrl = job.page_url.replace("{n}", i);
+      const thumbUrl = thumbTpl.replace("{n}", i);
+      state.pageUrls.push(fullUrl);
+      state.thumbUrls.push(thumbUrl);
       const mc = mainArr[i - 1] ?? job.main_target ?? job.target;
       const tc = twArr[i - 1] ?? job.takeaway_target ?? 100;
       state.pageStats.push({ main: mc, takeaway: tc });
@@ -354,7 +390,9 @@
       const card = document.createElement("a");
       card.className = "page-card";
       card.href = "javascript:void(0)";
-      card.innerHTML = `<img loading="lazy" src="${url}" alt="第 ${i} 页"><span>${i}</span>`;
+      // 固定逻辑宽高与 .page-card 的 aspect-ratio 配合，使浏览器原生 loading="lazy" 真正生效；
+      // 网格列表加载轻量缩略图，点击灯箱后再按需加载高清原图。
+      card.innerHTML = `<img loading="lazy" decoding="async" width="320" height="453" src="${thumbUrl}" alt="第 ${i} 页"><span>${i}</span>`;
       card.title = `第 ${i} 页 · 重点 ${mc} 字 / 心得 ${tc} 字`;
       card.addEventListener("click", (ev) => {
         ev.preventDefault();
@@ -388,7 +426,6 @@
     } else {
       notes.classList.add("hidden");
     }
-    state.pageUrls.slice(0, 6).forEach((u) => { const im = new Image(); im.src = u; });
     if (MOBILE_LAYOUT_MQ.matches) {
       scrollStageIntoView("resultBox");
     } else {
@@ -414,10 +451,9 @@
   function preloadNeighbor(idx) {
     const n = state.pageUrls.length;
     if (n <= 1) return;
-    [idx - 1, idx + 1].forEach((k) => {
-      const im = new Image();
-      im.src = state.pageUrls[(k + n) % n];
-    });
+    // 灯箱打开后仅预加载下一页高清图，减少弱网下的并发带宽占用
+    const im = new Image();
+    im.src = state.pageUrls[(idx + 1) % n];
   }
 
   function openLightbox(idx) {
@@ -529,6 +565,22 @@
   $("logoutBtn").addEventListener("click", () => doLogout(""));
   $("genBtn").addEventListener("click", generate);
   $("regenBtn").addEventListener("click", generate);
+  $("downloadBtn").addEventListener("click", (e) => {
+    const href = $("downloadBtn").getAttribute("href");
+    if (!href) {
+      e.preventDefault();
+      return;
+    }
+    const now = Date.now();
+    if (now < state.dlCooldownUntil) {
+      e.preventDefault();
+      toast("PDF 正在下载中，请稍候，无需重复点击", 2400);
+      return;
+    }
+    state.dlCooldownUntil = now + 4000;
+    deferPendingThumbnails(3500);
+    toast("已开始下载 PDF，请稍候…", 2600);
+  });
   $("mainRange").addEventListener("input", (e) => syncMain(e.target.value));
   $("takeawayRange").addEventListener("input", (e) => syncTakeaway(e.target.value));
   document.querySelectorAll(".main-chip").forEach((c) =>

@@ -168,11 +168,13 @@ def job_status(job_id: str, session: dict = Depends(current_session)):
 
 
 @app.get("/api/notes/jobs/{job_id}/page/{n}")
-def job_page(job_id: str, n: int, session: dict = Depends(current_session)):
+def job_page(job_id: str, n: int, size: str = "full", session: dict = Depends(current_session)):
+    """返回单页预览图；size=thumb 返回列表缩略图，默认返回灯箱高清图。"""
     job = jobs.get_job(job_id, session["sub"])
     if not job or job.status != "done":
         raise HTTPException(status_code=404, detail={"reason": "not_ready", "message": "预览尚未生成"})
-    fp = job.previews / f"{n:02d}.jpg"
+    variant = "thumb" if size == "thumb" else "full"
+    fp = jobs.preview_file(job, n, variant=variant)
     if not fp.exists():
         raise HTTPException(status_code=404, detail={"reason": "no_page", "message": "无此页"})
     return FileResponse(fp, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
